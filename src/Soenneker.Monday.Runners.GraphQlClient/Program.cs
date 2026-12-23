@@ -1,19 +1,17 @@
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration.EnvironmentVariables;
 using Microsoft.Extensions.Hosting;
 using Serilog;
 using Soenneker.Enums.DeployEnvironment;
 using Soenneker.Extensions.LoggerConfiguration;
+using Soenneker.Runners.Hosting;
 
 namespace Soenneker.Monday.Runners.GraphQlClient;
 
 public sealed class Program
 {
     private static string? _environment;
-    private static CancellationTokenSource? _cts;
-
     /// <summary>
     /// Runs the application using the supplied command-line arguments.
     /// </summary>
@@ -26,25 +24,7 @@ public sealed class Program
         if (string.IsNullOrWhiteSpace(_environment))
             throw new Exception("ASPNETCORE_ENVIRONMENT is not set");
 
-        _cts = new CancellationTokenSource();
-        Console.CancelKeyPress += OnCancelKeyPress;
-
-        try
-        {
-            await CreateHostBuilder(args).RunConsoleAsync(_cts.Token);
-        }
-        catch (Exception e)
-        {
-            Log.Error(e, "Stopped program because of exception");
-            throw;
-        }
-        finally
-        {
-            Console.CancelKeyPress -= OnCancelKeyPress;
-
-            _cts.Dispose();
-            await Log.CloseAndFlushAsync();
-        }
+        await RunnerHost.Run(token => CreateHostBuilder(args).RunConsoleAsync(token));
     }
 
     /// <summary>
@@ -54,7 +34,7 @@ public sealed class Program
     /// <returns>A host builder configured with the application services and settings.</returns>
     public static IHostBuilder CreateHostBuilder(string[] args)
     {
-        DeployEnvironment envEnum = DeployEnvironment.FromName(_environment);
+        DeployEnvironment envEnum = DeployEnvironment.FromName(_environment ?? throw new InvalidOperationException("ASPNETCORE_ENVIRONMENT is not set"));
 
         LoggerConfigurationExtension.BuildBootstrapLoggerAndSetGloballySync(envEnum);
 
@@ -81,11 +61,5 @@ public sealed class Program
             .ConfigureServices((_, services) => { Startup.ConfigureServices(services); });
 
         return host;
-    }
-
-    private static void OnCancelKeyPress(object? sender, ConsoleCancelEventArgs eventArgs)
-    {
-        eventArgs.Cancel = true;
-        _cts?.Cancel();
     }
 }
